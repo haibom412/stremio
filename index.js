@@ -133,6 +133,31 @@ builder.defineStreamHandler(async ({ type, id }) => {
 
 const addonInterface = builder.getInterface();
 
-module.exports = (req, res) => {
-    serveHTTP(addonInterface, { serveStatic: false }).apply(null, [req, res]);
+module.exports = async (req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Headers', '*');
+    res.setHeader('Content-Type', 'application/json');
+
+    const url = new URL(req.url, `http://${req.headers.host}`);
+    const path = url.pathname;
+
+    // Trả về manifest
+    if (path === '/' || path === '/manifest.json') {
+        return res.status(200).json(addonInterface.manifest);
+    }
+
+    // Xử lý các request lấy phim (catalog, meta, stream)
+    const match = path.match(/^\/([^/]+)\/([^/]+)\/(.+)\.json$/);
+    if (!match) {
+        return res.status(404).json({ error: 'Not found' });
+    }
+
+    const [, resource, type, id] = match;
+    
+    try {
+        const result = await addonInterface.get(resource, type, decodeURIComponent(id));
+        return res.status(200).json(result);
+    } catch (error) {
+        return res.status(500).json({ error: error.message });
+    }
 };
