@@ -1,0 +1,10 @@
+{
+  "name": "stremio-ophim",
+  "version": "1.0.0",
+  "description": "Stremio addon for OPhim",
+  "main": "index.js",
+  "dependencies": {
+    "stremio-addon-sdk": "^1.6.9",
+    "axios": "^1.6.0"
+  }
+}
