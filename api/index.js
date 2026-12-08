@@ -7,11 +7,19 @@ const apis = {
     'nguonc': 'https://phim.nguonc.com/api'
 };
 
+// Thêm Header để lừa các trang web không chặn Vercel
+const axiosConfig = {
+    headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+    },
+    timeout: 10000
+};
+
 const builder = new addonBuilder({
     id: 'org.vi.megaphim',
-    version: '1.0.1',
+    version: '1.0.2',
     name: 'Mega Phim Việt',
-    description: 'Addon tổng hợp phim Việt (OPhim, KKPhim, NguonC)',
+    description: 'Addon tổng hợp phim Việt',
     resources: ['catalog', 'meta', 'stream'],
     types: ['movie', 'series'],
     catalogs: [
@@ -22,37 +30,36 @@ const builder = new addonBuilder({
     idPrefixes: ['ophim:', 'kkphim:', 'nguonc:']
 });
 
-// Lấy danh sách phim
+// Hàm xử lý ảnh (Sửa lỗi trắng bóc)
+function getPosterUrl(poster_url, thumb_url) {
+    let url = poster_url || thumb_url || '';
+    if (!url) return '';
+    if (url.startsWith('http')) return url; // Nếu đã có http thì giữ nguyên
+    return 'https://img.ophim1.com/uploads/movies/' + url; // Nếu chưa có thì ghép vào
+}
+
 builder.defineCatalogHandler(async ({ type, id }) => {
     try {
         const source = id.split('_')[0]; 
         let apiUrl = apis[source] + '/danh-sach/phim-moi-cap-nhat';
         if (source === 'nguonc') apiUrl = apis[source] + '/films/phim-moi-cap-nhat';
         
-        const res = await axios.get(apiUrl);
-        // Xử lý dữ liệu trả về tùy theo từng web
+        const res = await axios.get(apiUrl, axiosConfig);
         let items = res.data.items || (res.data.data ? res.data.data.items : []) || [];
         
-        const metas = items.map(item => {
-            // OPhim và KKPhim dùng chung 1 cấu trúc ảnh
-            let posterUrl = item.poster_url ? 'https://img.ophim1.com/uploads/movies/' + item.poster_url : (item.thumb_url || '');
-            
-            return {
-                id: `${source}:${item.slug}`,
-                type: 'movie',
-                name: item.name,
-                poster: posterUrl,
-                description: item.origin_name || item.original_name || ''
-            };
-        });
+        const metas = items.map(item => ({
+            id: `${source}:${item.slug}`,
+            type: 'movie',
+            name: item.name,
+            poster: getPosterUrl(item.poster_url, item.thumb_url),
+            description: item.origin_name || item.original_name || ''
+        }));
         return { metas };
     } catch (e) { 
-        console.error("Lỗi Catalog:", e.message);
         return { metas: [] }; 
     }
 });
 
-// Lấy chi tiết phim và các tập
 builder.defineMetaHandler(async ({ type, id }) => {
     try {
         const parts = id.split(':');
@@ -62,20 +69,17 @@ builder.defineMetaHandler(async ({ type, id }) => {
         let apiUrl = `${apis[source]}/phim/${slug}`;
         if (source === 'nguonc') apiUrl = `${apis[source]}/film/${slug}`;
 
-        const res = await axios.get(apiUrl);
+        const res = await axios.get(apiUrl, axiosConfig);
         const movie = res.data.movie || res.data;
 
         let videos = [];
-        // Xử lý lấy danh sách tập cho OPhim/KKPhim
         if (res.data.episodes && res.data.episodes[0] && res.data.episodes[0].server_data) {
             videos = res.data.episodes[0].server_data.map(ep => ({
                 id: `${source}:${slug}:${ep.slug || ep.name}`,
                 title: ep.name,
                 released: new Date().toISOString()
             }));
-        } 
-        // Xử lý lấy danh sách tập cho NguonC
-        else if (movie.episodes && movie.episodes[0] && movie.episodes[0].items) {
+        } else if (movie.episodes && movie.episodes[0] && movie.episodes[0].items) {
              videos = movie.episodes[0].items.map(ep => ({
                 id: `${source}:${slug}:${ep.slug}`,
                 title: ep.name,
@@ -87,17 +91,15 @@ builder.defineMetaHandler(async ({ type, id }) => {
             id: id,
             type: type,
             name: movie.name,
-            poster: movie.poster_url ? 'https://img.ophim1.com/uploads/movies/' + movie.poster_url : (movie.thumb_url || ''),
+            poster: getPosterUrl(movie.poster_url, movie.thumb_url),
             description: movie.content || movie.description || '',
             videos: videos
         }};
     } catch (e) { 
-        console.error("Lỗi Meta:", e.message);
         return { meta: {} }; 
     }
 });
 
-// Lấy link video
 builder.defineStreamHandler(async ({ type, id }) => {
     try {
         const parts = id.split(':');
@@ -108,7 +110,7 @@ builder.defineStreamHandler(async ({ type, id }) => {
         let apiUrl = `${apis[source]}/phim/${slug}`;
         if (source === 'nguonc') apiUrl = `${apis[source]}/film/${slug}`;
 
-        const res = await axios.get(apiUrl);
+        const res = await axios.get(apiUrl, axiosConfig);
         let streams = [];
 
         if (source === 'ophim' || source === 'kkphim') {
@@ -126,7 +128,6 @@ builder.defineStreamHandler(async ({ type, id }) => {
         }
         return { streams };
     } catch (e) { 
-        console.error("Lỗi Stream:", e.message);
         return { streams: [] }; 
     }
 });
